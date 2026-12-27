@@ -19,6 +19,26 @@ function getSupabase() {
   if (!client) client = createClient(URL, KEY);
   return client;
 }
+let lastLeavePartySoundAt = 0;
+let leavePartyAudioUnlocked = false;
+function playLeavePartySound() {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !leavePartyAudioUnlocked) return;
+  const now = Date.now();
+  if (now - lastLeavePartySoundAt < 1800) return;
+  lastLeavePartySoundAt = now;
+  window.speechSynthesis.cancel();
+  // Three progressively quieter calls create a playful spoken echo.
+  [1, 0.62, 0.36].forEach((volume, index) => {
+    window.setTimeout(() => {
+      const voice = new SpeechSynthesisUtterance("gay");
+      voice.volume = volume;
+      voice.rate = 0.82;
+      voice.pitch = 1.15;
+      window.speechSynthesis.speak(voice);
+    }, index * 430);
+  });
+}
+
 const VOTE_VALUES = [1000, 500, 0, -500, -1000];
 const EMOJIS = ["😎", "🤡", "🔥", "👽", "🗿", "🥶", "👑", "💀", "🦆", "🤠"];
 const PROMPTS = ["Defend your most questionable life choice.", "Explain why you should be banned from a normal society.", "Give a TED Talk about your weirdest talent.", "Describe your villain origin story.", "Convince everyone that your biggest red flag is a green flag."];
@@ -27,6 +47,11 @@ const button: React.CSSProperties = { border: 0, borderRadius: 14, padding: "13p
 const field: React.CSSProperties = { width: "100%", padding: 14, borderRadius: 12, border: "2px solid #d8c6ff", background: "#fff4d8", color: "#21133e", fontWeight: 700, outline: "none" };
 
 export default function Home() {
+  useEffect(() => {
+    const unlockLeavePartyAudio = () => { leavePartyAudioUnlocked = true; };
+    document.addEventListener("pointerdown", unlockLeavePartyAudio, { once: true });
+    return () => document.removeEventListener("pointerdown", unlockLeavePartyAudio);
+  }, []);
   const [screen, setScreen] = useState<"home" | "device">("home");
   const [deviceMode, setDeviceMode] = useState<"create" | "join">("create");
   const openDevice = (kind: "create" | "join") => { setDeviceMode(kind); setScreen("device"); };
@@ -187,7 +212,7 @@ export default function Home() {
 
   const title = <div style={{ textAlign: "center", marginBottom: 20 }}><div style={{ color: "#ffe52b", letterSpacing: 5, fontSize: 12, fontWeight: 900 }}>AURA OS // 1999</div><h1 style={{ fontSize: "clamp(36px,7vw,62px)", lineHeight: .95, margin: "12px 0", color: "#fff4d8", textShadow: "4px 4px #7a3fc4", fontWeight: 1000 }}>AURA<br/>CALCULATOR</h1><div style={{ color: "#bfa3ff", fontSize: 11, letterSpacing: 3 }}>WE EXIST FOR NO PURPOSE</div></div>;
   const shell: React.CSSProperties = { minHeight: "100vh", padding: 24, color: "#fff4d8", background: "radial-gradient(circle at 50% 0%,#412078,#160d34 55%,#09051b)", fontFamily: "'Courier New', monospace" };
-const wrap: React.CSSProperties = { width: screen === "home" ? "min(100%,1440px)" : "min(100%,980px)", margin: "0 auto" };
+  const wrap: React.CSSProperties = { width: screen === "home" ? "min(100%,1440px)" : "min(100%,980px)", margin: "0 auto" };
   const muted: React.CSSProperties = { color: "#bfa3ff", fontSize: 12 };
 
   return <main style={shell}><div style={wrap}>
@@ -412,7 +437,7 @@ const wrap: React.CSSProperties = { width: screen === "home" ? "min(100%,1440px)
         {allChaosSubmitted && chaos.map(c=><div key={c.id} style={{ borderTop: "1px solid #7654a8", paddingTop: 14, marginTop: 14 }}><div style={muted}>{players.find(p=>p.user_id===c.player_id)?.nickname} · {c.prompt}</div><h3>{c.body}</h3>{c.player_id!==userId && c.status==="voting" && <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 5 }}>{VOTE_VALUES.map(v=><button key={v} disabled={busy} onClick={()=>voteChaos(c.id,v)} style={{ padding: "10px 2px", borderRadius: 9, border: 0, background: v>0?"#c7ff9b":v<0?"#ff8298":"#fff4d8", color: "#21133e", fontWeight: 900 }}>{v>0?`+${v}`:v}</button>)}</div>}</div>)}{!allChaosSubmitted && <p style={muted}>Waiting for all players to submit ({chaos.length}/{players.length}).</p>}{allChaosClosed && <p style={{ color: "#c7ff9b" }}>All Chaos votes complete. Moving to final guesses...</p>}</section>}
       {room.status === "guess" && <section style={card}><h2>FINAL SCORE GUESS</h2><p style={muted}>Guess your own score before the reveal. Exact +500 · within 10 +350 · within 25 +200.</p>{!hasGuessed ? <><input style={{ ...field, marginBottom: 10 }} type="number" value={guessText} onChange={e=>setGuessText(e.target.value)} placeholder="Your score guess"/><input style={{ ...field, marginBottom: 10 }} value={lastWords} onChange={e=>setLastWords(e.target.value)} maxLength={140} placeholder="Last words (optional)"/><button style={button} disabled={busy || guessText==="" || !Number.isFinite(Number(guessText))} onClick={submitGuess}>LOCK MY GUESS</button></> : <p>Your guess is locked. Waiting for everyone else...</p>}</section>}
       {room.status === "reveal" && <section style={card}><h2>🏆 FINAL AURA BOARD</h2>{[...players].sort((a,b)=>(b.score+b.chaos_bonus+b.guess_bonus)-(a.score+a.chaos_bonus+a.guess_bonus)).map((p,i)=><div key={p.user_id} style={{ display: "flex", justifyContent: "space-between", gap: 12, borderBottom: "1px solid #7654a8", padding: "12px 0" }}><span>{i+1}. {p.emoji} {p.nickname}</span><strong>{p.score+p.chaos_bonus+p.guess_bonus}</strong></div>)}<h3>FINAL GUESSES</h3>{guesses.map(g=><p key={g.player_id}>{players.find(p=>p.user_id===g.player_id)?.nickname}: guessed {g.guess} {g.last_words?`— “${g.last_words}”`:""}</p>)}</section>}
-      <button onClick={leaveRoom} disabled={busy} style={{ ...button, background: "#ff8298", marginTop: 14 }}>LEAVE PARTY</button>
+      <button onClick={leaveRoom} onMouseEnter={playLeavePartySound} onPointerEnter={playLeavePartySound} onFocus={playLeavePartySound} disabled={busy} style={{ ...button, background: "#ff8298", marginTop: 14 }}>LEAVE PARTY</button>
     </> : null}
     <div style={{ textAlign: "center", color: "#8f78b7", fontSize: 10, marginTop: 20 }}>AURA CALCULATOR // WE EXIST FOR NO PURPOSE</div>
   </div></main>;
