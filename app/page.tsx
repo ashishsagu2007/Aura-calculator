@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Gamepad2, Heart } from "lucide-react";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
@@ -80,6 +80,7 @@ export default function Home() {
   const [bhopaliAnswer, setBhopaliAnswer] = useState("");
   const [bhopaliQuestion, setBhopaliQuestion] = useState("");
   const [audioNotice, setAudioNotice] = useState("");
+  const playedRevealRooms = useRef<Set<string>>(new Set());
 
   const bhopaliQuestions = [
     "Which place in Bhopal is famous for poha?",
@@ -157,6 +158,30 @@ export default function Home() {
     run();
     return () => { active = false; window.clearInterval(timer); sb.removeChannel(channel); };
   }, [room?.id, refresh]);
+  // Play the final songs once per room on every player's device: winner first, then last place.
+  useEffect(() => {
+    if (!room || room.status !== "reveal" || players.length < 2) return;
+    if (playedRevealRooms.current.has(room.id)) return;
+
+    const finalRanking = [...players].sort(
+      (a, b) => (b.score + b.chaos_bonus + b.guess_bonus) - (a.score + a.chaos_bonus + a.guess_bonus)
+    );
+    if (finalRanking.length < 2) return;
+
+    playedRevealRooms.current.add(room.id);
+    const winnerAudio = new Audio("/audio/winner.mp3");
+    const loserAudio = new Audio("/audio/loser.mp3");
+    winnerAudio.preload = "auto";
+    loserAudio.preload = "auto";
+    winnerAudio.addEventListener("ended", () => {
+      loserAudio.play().catch((error) => {
+        console.warn("Could not play the last-place song:", error);
+      });
+    }, { once: true });
+    winnerAudio.play().catch((error) => {
+      console.warn("Could not play the winner song:", error);
+    });
+  }, [room?.id, room?.status, players]);
 
   async function action(fn: () => Promise<void>) {
     setBusy(true); setError("");
